@@ -37,23 +37,42 @@
 /* ===========================================================
    🧭  CHAT PANEL
    =========================================================== */
+/* Docked side pane (like the FLP Help Topics pane): full height on the right */
 #chatbot-panel {
     width: 420px !important;
-    height: 720px !important;
-    border-radius: 12px !important;
+    height: 100vh !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    border-radius: 0 !important;
     background-color: var(--sapBackgroundColor, #fff) !important;
     color: var(--sapTextColor, #000) !important;
-    border: 1px solid rgba(106, 27, 154, 0.15) !important;
-    box-shadow: 0 6px 20px rgba(106, 27, 154, 0.15) !important;
+    border: none !important;
+    border-left: 1px solid var(--sapGroup_TitleBorderColor, #d9d9d9) !important;
+    box-shadow: -2px 0 8px rgba(0, 0, 0, 0.12) !important;
     z-index: 12000 !important;
     position: fixed !important;
 }
 
+/* While the pane is open, shrink the launchpad so the pane never overlaps it */
+html.vcpChatDocked body {
+    position: relative !important;
+    width: calc(100% - 420px) !important;
+    overflow-x: hidden !important;
+}
+
+body {
+    transition: width 0.25s ease-in-out;
+}
+
 @media (max-width: 600px) {
     #chatbot-panel {
-        width: 90vw !important;
-        right: 5vw !important;
-        bottom: 10px !important;
+        width: 100vw !important;
+    }
+
+    /* Not enough room to dock on phones — overlay instead */
+    html.vcpChatDocked body {
+        width: 100% !important;
     }
 }
 
@@ -68,8 +87,6 @@
     justify-content: space-between !important;
     padding: 10px 12px !important;
     font-weight: 600 !important;
-    border-top-left-radius: 12px !important;
-    border-top-right-radius: 12px !important;
 }
 
 .chatHeaderIcon {
@@ -356,8 +373,6 @@
 }
 
 #stickyInputBar {
-    border-top-left-radius: 12px !important;
-    border-top-right-radius: 12px !important;
     box-shadow: 0 -2px 10px rgba(0, 0, 0, .06) !important;
 }
 
@@ -459,68 +474,101 @@
 }
 
 /* ===========================================================
-   🟦 IRCTC-style Floating Chat Button
+   ✨ VCP Assistant Floating Launcher
    =========================================================== */
-.irctcChatButton {
-    width: 50px !important;
-    height: 50px !important;
-    border-radius: 50% !important;
-    background: linear-gradient(135deg, #0a6ed1, #0854a0) !important;
-    color: white !important;
-    box-shadow: 0 6px 20px rgba(10, 110, 209, 0.35) !important;
-    transition: all 0.25s ease-in-out !important;
-    border: none !important;
-    outline: none !important;
+.vcpAiButton {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    height: 52px;
+    min-width: 52px;
+    padding: 0 13px;
+    border: none;
+    border-radius: 26px;
+    background: linear-gradient(135deg, #7b3fe4 0%, #3d5bd9 50%, #0a6ed1 100%);
+    background-size: 200% 200%;
+    color: #fff;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(91, 63, 228, 0.35);
+    transition: gap 0.25s ease, padding 0.25s ease, box-shadow 0.25s ease, transform 0.15s ease;
+    animation: vcpAiGlow 3s ease-in-out infinite, vcpAiShift 6s ease infinite;
+    font-family: var(--sapFontFamily, "72", Arial, sans-serif);
 }
 
-/* Hover glow + scale-up effect */
-.irctcChatButton:hover {
-    transform: scale(1.1);
-    box-shadow: 0 8px 25px rgba(10, 110, 209, 0.45) !important;
+.vcpAiButton:hover {
+    gap: 8px;
+    padding: 0 18px 0 13px;
+    box-shadow: 0 8px 26px rgba(91, 63, 228, 0.5);
 }
 
-/* Active press effect */
-.irctcChatButton:active {
+.vcpAiButton:active {
     transform: scale(0.95);
-    box-shadow: 0 3px 10px rgba(10, 110, 209, 0.3) !important;
 }
 
-/* Icon refinement (center & bigger) */
-.irctcChatButton .sapMBtnInner {
-    background: transparent !important;
-    border: none !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
+.vcpAiButton:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: -5px;
 }
 
-.irctcChatButton .sapUiIcon {
-    color: #ffffff !important;
-    font-size: 2rem !important;
-    line-height: 1 !important;
+.vcpAiIcon {
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
 }
 
-span.sapMBtnInner.sapMBtnEmphasized .sapUiIcon, span.sapMBtnInner.sapMBtnEmphasized sapMBtnIcon {
-    padding-right: 11px;
-    padding-bottom: 7px;
+.vcpAiStar {
+    fill: #fff;
+    transform-box: fill-box;
+    transform-origin: center;
 }
 
-.irctcChatButton .sapMBtnInner:after,
-.irctcChatButton:focus,
-.irctcChatButton .sapMBtnFocusDiv {
-    outline: none !important;
-    box-shadow: none !important;
-    border: none !important;
+.vcpAiStarSm {
+    animation: vcpAiTwinkle 2.4s ease-in-out infinite;
 }
 
-/* Also remove the blue focus frame when pressed */
-.irctcChatButton:focus-visible {
-    outline: none !important;
+.vcpAiStarXs {
+    animation: vcpAiTwinkle 2.4s ease-in-out 1.2s infinite;
 }
 
-/* Prevent ripple or focus highlight from rendering */
-.irctcChatButton .sapMFocusable {
-    box-shadow: none !important;
+/* Label is collapsed until hover */
+.vcpAiLabel {
+    max-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    opacity: 0;
+    transition: max-width 0.25s ease, opacity 0.2s ease;
+}
+
+.vcpAiButton:hover .vcpAiLabel,
+.vcpAiButton:focus-visible .vcpAiLabel {
+    max-width: 140px;
+    opacity: 1;
+}
+
+@keyframes vcpAiTwinkle {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.7); }
+}
+
+@keyframes vcpAiGlow {
+    0%, 100% { box-shadow: 0 6px 20px rgba(91, 63, 228, 0.35); }
+    50% { box-shadow: 0 6px 28px rgba(10, 110, 209, 0.55); }
+}
+
+@keyframes vcpAiShift {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vcpAiButton,
+    .vcpAiStarSm,
+    .vcpAiStarXs {
+        animation: none;
+    }
 }
 
 /* === Fullscreen Chat === */

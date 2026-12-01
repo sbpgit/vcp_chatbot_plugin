@@ -162,12 +162,9 @@ sap.ui.define([
                     hash === "" || hash === "#"
                 );
 
-                if (oChatBtnDiv) oChatBtnDiv.style.display = visible ? "flex" : "none";
-                if (oChatPanel && !visible) {
-                    oChatPanel.classList.remove("open");
-                    oChatPanel.classList.add("closed");
-                    oChatPanel.style.display = "none";
-                }
+                const isOpen = oChatPanel && oChatPanel.classList.contains("open");
+                if (oChatBtnDiv) oChatBtnDiv.style.display = visible && !isOpen ? "flex" : "none";
+                if (isOpen && !visible) that._closePanel();
             };
 
             window.addEventListener("hashchange", handleNav);
@@ -185,24 +182,63 @@ sap.ui.define([
             });
             document.body.appendChild(oDiv);
 
-            const oChatButton = new Button({
-                icon: "sap-icon://discussion",
-                type: "Emphasized",
-                tooltip: "VC Planner Chat Assistant",
-                press: function () {
-                    const oPanel = document.getElementById("chatbot-panel");
-                    if (oPanel.classList.contains("open")) {
-                        oPanel.classList.remove("open");
-                        oPanel.classList.add("closed");
-                        oPanel.style.display = "none";
-                    } else {
-                        oPanel.classList.remove("closed");
-                        oPanel.classList.add("open");
-                        oPanel.style.display = "flex";
-                    }
+            // AI sparkle launcher — expands to show its label on hover
+            const oChatButton = document.createElement("button");
+            oChatButton.type = "button";
+            oChatButton.className = "vcpAiButton";
+            oChatButton.title = "VCP Assistant";
+            oChatButton.setAttribute("aria-label", "Open VCP Assistant");
+            oChatButton.innerHTML = `
+                <svg class="vcpAiIcon" viewBox="0 0 32 32" aria-hidden="true">
+                    <path class="vcpAiStar" d="M13 8 C13.6 14 17 17.4 23 18 C17 18.6 13.6 22 13 28 C12.4 22 9 18.6 3 18 C9 17.4 12.4 14 13 8 Z"/>
+                    <path class="vcpAiStar vcpAiStarSm" d="M24 3 C24.3 6 26 7.7 29 8 C26 8.3 24.3 10 24 13 C23.7 10 22 8.3 19 8 C22 7.7 23.7 6 24 3 Z"/>
+                    <path class="vcpAiStar vcpAiStarXs" d="M25 20 C25.2 21.8 26.2 22.8 28 23 C26.2 23.2 25.2 24.2 25 26 C24.8 24.2 23.8 23.2 22 23 C23.8 22.8 24.8 21.8 25 20 Z"/>
+                </svg>
+                <span class="vcpAiLabel">VCP Assistant</span>`;
+            oChatButton.addEventListener("click", function () {
+                const oPanel = document.getElementById("chatbot-panel");
+                if (oPanel.classList.contains("open")) {
+                    that._closePanel();
+                } else {
+                    that._openPanel();
                 }
-            }).addStyleClass("irctcChatButton");
-            oChatButton.placeAt(oDiv);
+            });
+            oDiv.appendChild(oChatButton);
+        },
+
+        // Docks the panel on the right and shrinks the launchpad so nothing is overlapped
+        _openPanel: function () {
+            const oPanel = document.getElementById("chatbot-panel");
+            const oChatBtnDiv = document.getElementById("chat-floating-btn");
+            if (!oPanel) return;
+            oPanel.classList.remove("closed");
+            oPanel.classList.add("open");
+            oPanel.style.display = "flex";
+            document.documentElement.classList.add("vcpChatDocked");
+            if (oChatBtnDiv) oChatBtnDiv.style.display = "none";
+            this._notifyResize();
+        },
+
+        _closePanel: function () {
+            const oPanel = document.getElementById("chatbot-panel");
+            const oChatBtnDiv = document.getElementById("chat-floating-btn");
+            if (!oPanel) return;
+            oPanel.classList.remove("open", "fullscreen");
+            oPanel.classList.add("closed");
+            oPanel.style.display = "none";
+            if (that._fullscreenIcon) that._fullscreenIcon.setSrc("sap-icon://full-screen");
+            document.documentElement.classList.remove("vcpChatDocked");
+            if (oChatBtnDiv) {
+                const hash = window.location.hash;
+                const onHome = hash.startsWith("#Shell-home") || hash.startsWith("#Launchpad-open") || hash === "" || hash === "#";
+                oChatBtnDiv.style.display = onHome ? "flex" : "none";
+            }
+            this._notifyResize();
+        },
+
+        // Lets UI5 / FLP re-layout controls after the available width changes
+        _notifyResize: function () {
+            setTimeout(function () { window.dispatchEvent(new Event("resize")); }, 260);
         },
 
         _createChatPanel: function () {
@@ -211,14 +247,15 @@ sap.ui.define([
             panel.className = "closed";
             Object.assign(panel.style, {
                 width: "420px",
-                height: "60rem",
+                height: "100vh",
                 position: "fixed",
-                bottom: "70px",
-                right: "20px",
+                top: "0",
+                bottom: "0",
+                right: "0",
                 background: "white",
-                border: "1px solid #ddd",
-                borderRadius: "12px",
-                boxShadow: "0 4px 10px rgba(0,0,0,0.2)",
+                borderLeft: "1px solid #ddd",
+                borderRadius: "0",
+                boxShadow: "-2px 0 8px rgba(0,0,0,0.12)",
                 display: "none",
                 flexDirection: "column",
                 overflow: "hidden",
@@ -257,13 +294,7 @@ sap.ui.define([
                 size: "1.2rem",
                 color: "white",
                 tooltip: "Close Chat",
-                press: () => {
-                    panel.classList.remove("open", "fullscreen");
-                    panel.classList.add("closed");
-                    panel.style.display = "none";
-                    fullscreenIcon.setSrc("sap-icon://full-screen");
-                    document.getElementById("chat-floating-btn").style.display = "flex";
-                }
+                press: () => this._closePanel()
             });
             closeIcon.addStyleClass("chatHeaderIcon");
 
@@ -290,14 +321,10 @@ sap.ui.define([
                     fullscreenIcon.setSrc(
                         isFs ? "sap-icon://exit-full-screen" : "sap-icon://full-screen"
                     );
-                    if (isFs) {
-                        document.getElementById("chat-floating-btn").style.display = "none";
-                    } else {
-                        document.getElementById("chat-floating-btn").style.display = "flex";
-                    }
                 }
             });
             fullscreenIcon.addStyleClass("chatHeaderIcon");
+            that._fullscreenIcon = fullscreenIcon;
 
             const historyIcon = new Icon({
                 src: "sap-icon://history",
@@ -1446,7 +1473,7 @@ sap.ui.define([
             const style = document.createElement("style");
             style.innerHTML = `
                 #chatbot-panel.open { opacity: 1; transform: translateY(0); pointer-events: auto; }
-                #chatbot-panel.closed { opacity: 0; transform: translateY(20px); pointer-events: none; }
+                #chatbot-panel.closed { opacity: 0; transform: translateX(20px); pointer-events: none; }
 
                 .chatUserMessageRow {
                     width: 100%; display: flex; justify-content: flex-end; padding: 2px 0;
