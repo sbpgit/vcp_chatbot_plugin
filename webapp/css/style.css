@@ -592,3 +592,268 @@ body {
 #chatbot-panel {
     transition: width 0.25s ease-in-out, height 0.25s ease-in-out, transform 0.25s ease-in-out;
 }
+
+/* ===========================================================
+   📈  INLINE CHARTS (from /ask `chart` payload)
+   =========================================================== */
+.vcpChart {
+    width: 300px;
+    max-width: 100%;
+    margin-top: 8px;
+}
+
+#chatbot-panel.fullscreen .vcpChart {
+    width: 560px;
+}
+
+.vcpChart svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.vcpChartTitle {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--sapTextColor, #333);
+    margin-bottom: 6px;
+}
+
+.vcpChartGrid {
+    stroke: #e5e5e5;
+    stroke-width: 1;
+}
+
+.vcpChartAxis {
+    font-size: 9px;
+    fill: #6a6d70;
+}
+
+.vcpChart circle:hover {
+    r: 4;
+}
+
+.vcpChartLegend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 6px;
+    font-size: 0.7rem;
+    color: #555;
+}
+
+.vcpChartLegendItem {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 6px;
+    margin: 0 -6px;
+    border-radius: 10px;
+    cursor: pointer;
+    user-select: none;
+    transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.vcpChartLegendItem:hover {
+    background: rgba(10, 110, 209, 0.08);
+}
+
+.vcpChartLegendItem:focus-visible {
+    outline: 2px solid #0a6ed1;
+    outline-offset: 1px;
+}
+
+/* --- Legend-driven highlight --- */
+.vcpSeries {
+    cursor: pointer;
+    transition: opacity 0.2s ease;
+}
+
+.vcpChart.vcpHasFocus .vcpSeries,
+.vcpChart.vcpHasFocus .vcpChartLegendItem {
+    opacity: 0.2;
+}
+
+.vcpChart.vcpHasFocus .vcpChartLegendItem {
+    opacity: 0.5;
+}
+
+.vcpChart.vcpHasFocus .vcpSeries.vcpFocused,
+.vcpChart.vcpHasFocus .vcpChartLegendItem.vcpFocused {
+    opacity: 1;
+}
+
+.vcpChartLegendItem.vcpFocused {
+    background: rgba(10, 110, 209, 0.12);
+    font-weight: 600;
+    color: #1d2d3e;
+}
+
+.vcpSeries.vcpFocused polyline {
+    stroke-width: 3;
+}
+
+.vcpSeries.vcpFocused circle {
+    r: 4;
+    stroke: #fff;
+    stroke-width: 1.5;
+}
+
+.vcpSeries.vcpFocused rect {
+    stroke: #1d2d3e;
+    stroke-width: 0.75;
+}
+
+.vcpChartSwatch {
+    width: 14px;
+    height: 0;
+    display: inline-block;
+}
+
+/* ===========================================================
+   📝  MARKDOWN ANSWERS (headings, lists, paragraphs)
+   =========================================================== */
+.chatBotBubble .sapMFT {
+    line-height: 1.5;
+    white-space: normal;
+}
+
+.chatBotBubble .sapMFT p {
+    margin: 0 0 8px;
+}
+
+.chatBotBubble .sapMFT > :last-child {
+    margin-bottom: 0;
+}
+
+.chatBotBubble .sapMFT h4 {
+    font-size: 0.85rem !important;
+    font-weight: 700;
+    color: #0a6ed1;
+    margin: 12px 0 4px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid #dfe6ee;
+}
+
+.chatBotBubble .sapMFT > h4:first-child {
+    margin-top: 0;
+}
+
+.chatBotBubble .sapMFT ul,
+.chatBotBubble .sapMFT ol {
+    margin: 2px 0 8px;
+    padding-left: 18px;
+}
+
+.chatBotBubble .sapMFT li {
+    margin: 3px 0;
+    padding-left: 2px;
+}
+
+.chatBotBubble .sapMFT li::marker {
+    color: #0a6ed1;
+}
+
+/* Nested lists: tighter spacing, lighter text, different markers per level */
+.chatBotBubble .sapMFT li > ul,
+.chatBotBubble .sapMFT li > ol {
+    margin: 2px 0 4px;
+    padding-left: 16px;
+}
+
+.chatBotBubble .sapMFT li li {
+    margin: 2px 0;
+    color: #32363a;
+}
+
+.chatBotBubble .sapMFT ul ul {
+    list-style-type: circle;
+}
+
+.chatBotBubble .sapMFT ul ul ul {
+    list-style-type: square;
+}
+
+.chatBotBubble .sapMFT li li::marker {
+    color: #6a9fd8;
+}
+
+.chatBotBubble .sapMFT strong {
+    font-weight: 600;
+    color: #1d2d3e;
+}
+
+.chatBotBubble .sapMFT code {
+    font-family: "72Mono", Consolas, monospace;
+    background: #e8edf3;
+    border-radius: 3px;
+    padding: 0 4px;
+}
+
+/* ===========================================================
+   📋  DATA TABLES (from /ask `table` payload)
+   =========================================================== */
+.vcpTableBlock {
+    margin-top: 8px;
+    max-width: 100%;
+}
+
+.vcpTableWrap {
+    max-height: 280px;
+    overflow: auto;
+    border: 1px solid #dfe6ee;
+    border-radius: 6px;
+    background: #fff;
+}
+
+/* Overrides the generic .chatBotBubble table rules (600px min-width, fixed layout) */
+.chatBotBubble table.vcpTable {
+    width: 100%;
+    min-width: 0 !important;
+    table-layout: auto !important;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: none;
+    margin: 0;
+    font-size: 0.72rem;
+}
+
+.chatBotBubble table.vcpTable th,
+.chatBotBubble table.vcpTable td {
+    border: none;
+    border-bottom: 1px solid #eef1f4;
+    padding: 5px 8px;
+    white-space: nowrap !important;
+    word-break: normal !important;
+}
+
+.chatBotBubble table.vcpTable th {
+    position: sticky;
+    top: 0;
+    background: #eaf2fb;
+    color: #1d2d3e;
+    font-weight: 600;
+    border-bottom: 1px solid #c9d8ea;
+    cursor: default;
+}
+
+.chatBotBubble table.vcpTable tr:nth-child(even) {
+    background: #f8fafc;
+}
+
+.chatBotBubble table.vcpTable tbody tr:hover {
+    background: #eef5fd;
+}
+
+.chatBotBubble table.vcpTable .vcpNum {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.vcpTableMeta {
+    font-size: 0.68rem;
+    color: #6a6d70;
+    margin-top: 4px;
+    text-align: right;
+}

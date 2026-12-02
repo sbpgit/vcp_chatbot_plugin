@@ -262,6 +262,7 @@ sap.ui.define([
                 zIndex: "12000"
             });
             document.body.appendChild(panel);
+            this._attachChartLegendHandler(panel);
 
             // === Header ===
             const header = document.createElement("div");
@@ -1238,7 +1239,7 @@ sap.ui.define([
                     if (detectedIntent && INTENT_FILTERS[detectedIntent]) {
                         if (responseText) {
                             const oBotVBox = new VBox().addStyleClass("chatBotBubble");
-                            oBotVBox.addItem(new sap.m.FormattedText({ htmlText: responseText }));
+                            oBotVBox.addItem(new sap.m.FormattedText({ htmlText: that._mdToHtml(responseText) }));
                             oVBox.addItem(new HBox({
                                 items: [new Image({ src: that.logoPath, width: "28px", height: "28px" }), oBotVBox]
                             }).addStyleClass("chatBotMessageRow"));
@@ -1259,13 +1260,18 @@ sap.ui.define([
                             oBotVBox.addItem(new sap.m.FormattedText({
                                 htmlText: responseText.startsWith("An unexpected error")
                                     ? "Sorry, I ran into an internal error. Please try again later."
-                                    : responseText
+                                    : that._mdToHtml(responseText)
                             }));
                         }
                     }
 
                     if (data.table) {
-                        oBotVBox.addItem(new sap.ui.core.HTML({ content: data.table }));
+                        oBotVBox.addItem(new sap.ui.core.HTML({ content: that._buildTableHtml(data.table) }));
+                    }
+
+                    if (data.chart) {
+                        const chartHtml = that._buildChartHtml(data.chart);
+                        if (chartHtml) oBotVBox.addItem(new sap.ui.core.HTML({ content: chartHtml }));
                     }
 
                     Object.values(imagesByPageId).forEach(function (images) {
@@ -1288,11 +1294,14 @@ sap.ui.define([
                         ]
                     }).addStyleClass("chatBotMessageRow"));
 
-                    if (responseText) {
-                        const msgEntry = responseText.includes("<table")
-                            ? { role: "bot", html: responseText }
-                            : { role: "bot", text: responseText.startsWith("An unexpected error") ? "Sorry, I ran into an internal error. Please try again later." : responseText };
+                    if (responseText || data.chart) {
+                        const msgEntry = !responseText
+                            ? { role: "bot" }
+                            : responseText.includes("<table")
+                                ? { role: "bot", html: responseText }
+                                : { role: "bot", text: responseText.startsWith("An unexpected error") ? "Sorry, I ran into an internal error. Please try again later." : responseText };
                         if (data.table) msgEntry.table = data.table;
+                        if (data.chart) msgEntry.chart = data.chart;
                         that.currentMessages.push(msgEntry);
                     }
                     that._saveCurrentSession();
@@ -1394,8 +1403,12 @@ sap.ui.define([
                 } else if (msg.role === "bot") {
                     const oBotVBox = new VBox().addStyleClass("chatBotBubble");
                     if (msg.html) oBotVBox.addItem(new sap.ui.core.HTML({ content: msg.html }));
-                    else if (msg.text) oBotVBox.addItem(new sap.m.FormattedText({ htmlText: msg.text }));
-                    if (msg.table) oBotVBox.addItem(new sap.ui.core.HTML({ content: msg.table }));
+                    else if (msg.text) oBotVBox.addItem(new sap.m.FormattedText({ htmlText: that._mdToHtml(msg.text) }));
+                    if (msg.table) oBotVBox.addItem(new sap.ui.core.HTML({ content: that._buildTableHtml(msg.table) }));
+                    if (msg.chart) {
+                        const chartHtml = that._buildChartHtml(msg.chart);
+                        if (chartHtml) oBotVBox.addItem(new sap.ui.core.HTML({ content: chartHtml }));
+                    }
                     oVBox.addItem(new HBox({
                         items: [new Image({ src: that.logoPath, width: "28px", height: "28px" }), oBotVBox]
                     }).addStyleClass("chatBotMessageRow"));
@@ -1467,6 +1480,310 @@ sap.ui.define([
                 item.addEventListener("click", function () { self._loadSession(session.id); });
                 listEl.appendChild(item);
             });
+        },
+
+        // The assistant answers in markdown; FormattedText only understands (sanitized) HTML.
+        // Handles headings, bullet/numbered lists (nested by indentation), paragraphs, line breaks,
+        // **bold**, *italic*, `code`.
+        _mdToHtml: function (text) {
+            let src = String(text || "").replace(/\r\n?/g, "\n").replace(/\\n/g, "\n").trim();
+
+            // Some answers arrive flattened onto one line — recover the structure
+            if (src.indexOf("\n") === -1) {
+                src = src
+                    .replace(/\s+(#{1,6}\s)/g, "\n$1")                     // "... ### Heading"
+                    .replace(/\s+-\s+(?=\*\*|[A-Z0-9])/g, "\n- ")          // "... - **Label:** value"
+                    .replace(/\s+(\d{1,2}\.\s)/g, "\n$1");                 // "... 2. Item"
+            }
+
+            const inline = function (s) {
+                return s
+                    .replace(/`([^`]+)`/g, "<code>$1</code>")
+                    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+                    .replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,:;!?]|$)/g, "$1<em>$2</em>");
+            };
+
+            const out = [];
+            // Open lists, outermost first. Each level's last <li> stays open so a deeper
+            // list can nest inside it.
+            const lists = [];    // [{ type: "ul" | "ol", indent }]
+            let para = [];
+            const flushPara = function () {
+                if (para.length) out.push("<p>" + para.map(inline).join("<br>") + "</p>");
+                para = [];
+            };
+            const closeLevel = function () {
+                out.push("</li></" + lists.pop().type + ">");
+            };
+            const closeLists = function () {
+                while (lists.length) closeLevel();
+            };
+            const top = function () { return lists[lists.length - 1]; };
+
+            src.split("\n").forEach(function (raw) {
+                const line = raw.trim();
+                const indent = raw.replace(/\t/g, "    ").search(/\S/);
+                let m;
+                if (!line) {
+                    // A blank line ends a paragraph but not a list (keeps "loose" lists and numbering intact)
+                    flushPara();
+                } else if ((m = line.match(/^#{1,6}\s+(.*)$/))) {
+                    flushPara(); closeLists();
+                    out.push('<h4 class="vcpMdHeading">' + inline(m[1]) + "</h4>");
+                } else if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
+                    flushPara(); closeLists();
+                } else if ((m = line.match(/^[-*•+]\s+(.*)$/)) || (m = line.match(/^\d+[.)]\s+(.*)$/))) {
+                    const type = /^\d/.test(line) ? "ol" : "ul";
+                    flushPara();
+                    // Leave any deeper levels
+                    while (lists.length && indent < top().indent) closeLevel();
+                    if (lists.length && indent === top().indent) {
+                        if (top().type === type) {
+                            out.push("</li>");             // next sibling item
+                        } else {
+                            closeLevel();                  // list type changed at this level
+                        }
+                    }
+                    // Deeper than the current level (or no list yet) → open a (nested) list
+                    if (!lists.length || indent > top().indent) {
+                        out.push("<" + type + ">");
+                        lists.push({ type: type, indent: indent });
+                    }
+                    out.push("<li>" + inline(m[1]));
+                } else if (lists.length && indent > 0) {
+                    // Indented text under a list item continues that item
+                    flushPara();
+                    out.push("<br>" + inline(line));
+                } else {
+                    closeLists();
+                    para.push(line);
+                }
+            });
+            flushPara(); closeLists();
+            return out.join("");
+        },
+
+        // Escapes backend values before they go into generated HTML/SVG
+        _esc: function (s) {
+            return String(s === null || s === undefined ? "" : s)
+                .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        },
+
+        _fmtNum: function (v) {
+            return (Math.round(Number(v) * 100) / 100).toLocaleString();
+        },
+
+        // Builds a self-contained SVG chart from the /ask response's `chart` object:
+        // { type: "line" | "bar" | "column", title, dimension, measures: [], data: [], series? }
+        _buildChartHtml: function (chart) {
+            const esc = this._esc, fmt = this._fmtNum;
+            const rows = (chart && Array.isArray(chart.data)) ? chart.data : [];
+            if (!rows.length) return "";
+            const first = rows[0];
+            const dim = chart.dimension || Object.keys(first).find(function (k) { return typeof first[k] !== "number"; });
+            const measures = (Array.isArray(chart.measures) && chart.measures.length)
+                ? chart.measures
+                : Object.keys(first).filter(function (k) { return typeof first[k] === "number"; });
+            if (!measures.length) return "";
+            const keyOf = function (v) { return v === null || v === undefined ? "" : String(v); };
+
+            // x-axis categories, in order of first appearance
+            const categories = [], catIndex = {};
+            rows.forEach(function (r) {
+                const c = keyOf(r[dim]);
+                if (!(c in catIndex)) { catIndex[c] = categories.length; categories.push(c); }
+            });
+
+            // A repeated category means the rows belong to different entities (e.g. two assemblies
+            // in the same week) — split them into one series each by the text column that differs
+            let groupKey = chart.series || null;
+            if (!groupKey && categories.length < rows.length) {
+                groupKey = Object.keys(first).find(function (k) {
+                    if (k === dim || measures.indexOf(k) !== -1 || typeof first[k] === "number") return false;
+                    const seen = {};
+                    rows.forEach(function (r) { seen[keyOf(r[k])] = true; });
+                    return Object.keys(seen).length > 1;
+                }) || null;
+            }
+            const groups = [], groupIndex = {};
+            rows.forEach(function (r) {
+                const g = groupKey ? keyOf(r[groupKey]) : "";
+                if (!(g in groupIndex)) { groupIndex[g] = groups.length; groups.push(g); }
+            });
+
+            // Colour by entity and dash by measure when grouped; otherwise colour by measure
+            const colors = ["#0a6ed1", "#e9730c", "#2e7d32", "#7b3fe4", "#c0399f", "#00838f"];
+            const series = [];
+            groups.forEach(function (g, gi) {
+                measures.forEach(function (m, mi) {
+                    series.push({
+                        label: groupKey ? (measures.length > 1 ? g + " · " + m : g) : m,
+                        color: colors[(groupKey ? gi : mi) % colors.length],
+                        dashed: mi > 0,
+                        values: new Array(categories.length).fill(null)
+                    });
+                });
+            });
+            rows.forEach(function (r) {
+                const g = groupKey ? keyOf(r[groupKey]) : "";
+                const ci = catIndex[keyOf(r[dim])];
+                measures.forEach(function (m, mi) {
+                    const s = series[groupIndex[g] * measures.length + mi];
+                    s.values[ci] = (s.values[ci] || 0) + (Number(r[m]) || 0);   // sums duplicates within a series
+                });
+            });
+
+            const isBar = /bar|column/i.test(chart.type || "");
+            const W = 300, H = 180, padL = 38, padR = 10, padT = 10, padB = 24;
+            const plotW = W - padL - padR, plotH = H - padT - padB;
+            const n = categories.length;
+
+            // Round the axis bounds up to 1/2/5 × 10^k
+            const nice = function (v) {
+                if (v <= 0) return 1;
+                const p = Math.pow(10, Math.floor(Math.log10(v)));
+                const f = v / p;
+                return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+            };
+            const values = [];
+            series.forEach(function (s) { s.values.forEach(function (v) { if (v !== null) values.push(v); }); });
+            const rawMin = Math.min.apply(null, values), rawMax = Math.max.apply(null, values);
+            const minV = rawMin < 0 ? -nice(-rawMin) : 0;
+            const maxV = rawMax > 0 ? nice(rawMax) : (minV < 0 ? 0 : 1);
+            const y = function (v) { return padT + plotH * (1 - (v - minV) / (maxV - minV)); };
+
+            const band = plotW / n;
+            const x = function (i) {
+                if (isBar) return padL + band * (i + 0.5);
+                return padL + (n === 1 ? plotW / 2 : plotW * i / (n - 1));
+            };
+
+            let svg = "";
+            // Gridlines + y-axis labels
+            for (let t = 0; t <= 4; t++) {
+                const v = minV + (maxV - minV) * t / 4;
+                const yy = y(v).toFixed(1);
+                svg += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + yy + '" y2="' + yy + '" class="vcpChartGrid"/>'
+                    + '<text x="' + (padL - 4) + '" y="' + yy + '" dy="3" text-anchor="end" class="vcpChartAxis">' + fmt(v) + '</text>';
+            }
+            // Up to ~4 x-axis labels so long period names don't collide
+            const step = Math.max(1, Math.ceil((n - 1) / 3));
+            for (let i = 0; i < n; i += step) {
+                const anchor = isBar ? "middle" : (i === 0 ? "start" : (i >= n - step ? "end" : "middle"));
+                svg += '<text x="' + x(i).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '" class="vcpChartAxis">'
+                    + esc(categories[i].replace(/^CW\s*/, "")) + '</text>';
+            }
+
+            const tip = function (s, i) {
+                return '<title>' + esc(categories[i]) + ' — ' + esc(s.label) + ': ' + fmt(s.values[i]) + '</title>';
+            };
+            // Each series is its own <g> so a legend click can highlight it (see _attachChartLegendHandler)
+            series.forEach(function (s, si) {
+                svg += '<g class="vcpSeries" data-series="' + si + '">';
+                if (isBar) {
+                    const bw = band * 0.8 / series.length;
+                    s.values.forEach(function (v, i) {
+                        if (v === null) return;
+                        const bx = padL + band * i + band * 0.1 + bw * si;
+                        const top = Math.min(y(v), y(0)), h = Math.abs(y(v) - y(0));
+                        svg += '<rect x="' + bx.toFixed(1) + '" y="' + top.toFixed(1) + '" width="' + Math.max(bw - 1, 1).toFixed(1)
+                            + '" height="' + h.toFixed(1) + '" fill="' + s.color + '">' + tip(s, i) + '</rect>';
+                    });
+                } else {
+                    const pts = [];
+                    s.values.forEach(function (v, i) { if (v !== null) pts.push(x(i).toFixed(1) + "," + y(v).toFixed(1)); });
+                    // Dashed series stay visible where they overlap a solid one
+                    svg += '<polyline points="' + pts.join(" ") + '" fill="none" stroke="' + s.color + '" stroke-width="2"'
+                        + (s.dashed ? ' stroke-dasharray="5 3"' : '') + ' stroke-linejoin="round"/>';
+                    s.values.forEach(function (v, i) {
+                        if (v === null) return;
+                        svg += '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="2.5" fill="' + s.color + '">' + tip(s, i) + '</circle>';
+                    });
+                }
+                svg += '</g>';
+            });
+
+            const legend = series.map(function (s, si) {
+                return '<span class="vcpChartLegendItem" data-series="' + si + '" role="button" tabindex="0" aria-pressed="false"'
+                    + ' title="Click to highlight, click again to reset"><span class="vcpChartSwatch" style="border-top:3px '
+                    + (s.dashed && !isBar ? "dashed" : "solid") + ' ' + s.color + ';"></span>' + esc(s.label) + '</span>';
+            }).join("");
+
+            return '<div class="vcpChart">'
+                + (chart.title ? '<div class="vcpChartTitle">' + esc(chart.title) + '</div>' : '')
+                + '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(chart.title || "Chart") + '">' + svg + '</svg>'
+                + '<div class="vcpChartLegend">' + legend + '</div>'
+                + '</div>';
+        },
+
+        // One delegated listener for every chart in the panel (also charts restored from history).
+        // Clicking a legend entry, line or point highlights that series; clicking it again resets.
+        _attachChartLegendHandler: function (panel) {
+            const toggle = function (chartEl, id) {
+                const item = chartEl.querySelector('.vcpChartLegendItem[data-series="' + id + '"]');
+                const wasFocused = !!item && item.classList.contains("vcpFocused");
+                chartEl.querySelectorAll(".vcpFocused").forEach(function (el) { el.classList.remove("vcpFocused"); });
+                chartEl.classList.toggle("vcpHasFocus", !wasFocused);
+                if (!wasFocused) {
+                    if (item) item.classList.add("vcpFocused");
+                    const g = chartEl.querySelector('.vcpSeries[data-series="' + id + '"]');
+                    if (g) {
+                        g.classList.add("vcpFocused");
+                        g.parentNode.appendChild(g);   // draw on top of the other series
+                    }
+                }
+                chartEl.querySelectorAll(".vcpChartLegendItem").forEach(function (el) {
+                    el.setAttribute("aria-pressed", el.classList.contains("vcpFocused") ? "true" : "false");
+                });
+            };
+            const handle = function (target) {
+                const hit = target && target.closest && target.closest(".vcpChartLegendItem, .vcpSeries");
+                const chartEl = hit && hit.closest(".vcpChart");
+                if (!chartEl) return false;
+                toggle(chartEl, hit.getAttribute("data-series"));
+                return true;
+            };
+            panel.addEventListener("click", function (e) { handle(e.target); });
+            panel.addEventListener("keydown", function (e) {
+                if ((e.key === "Enter" || e.key === " ") && e.target.classList && e.target.classList.contains("vcpChartLegendItem")) {
+                    e.preventDefault();
+                    handle(e.target);
+                }
+            });
+        },
+
+        // Builds a scrollable table from the /ask response's `table` field. Accepts either
+        // ready-made HTML or { columns: [{ label, type, description }], data: [{ <label>: value }] }
+        _buildTableHtml: function (table) {
+            if (!table) return "";
+            if (typeof table === "string") return table;
+            const esc = this._esc, fmt = this._fmtNum;
+            const rows = Array.isArray(table.data) ? table.data : [];
+            if (!rows.length) return "";
+            const cols = (Array.isArray(table.columns) && table.columns.length)
+                ? table.columns.map(function (c) { return typeof c === "string" ? { label: c } : c; })
+                : Object.keys(rows[0]).map(function (k) { return { label: k }; });
+            const keyOf = function (c) { return c.key || c.name || c.label; };
+            const isNum = function (c) {
+                return c.type === "number" || (c.type === undefined && typeof rows[0][keyOf(c)] === "number");
+            };
+
+            const head = cols.map(function (c) {
+                return '<th class="' + (isNum(c) ? "vcpNum" : "") + '"' + (c.description ? ' title="' + esc(c.description) + '"' : "") + '>'
+                    + esc(c.label || keyOf(c)) + '</th>';
+            }).join("");
+            const body = rows.map(function (r) {
+                return "<tr>" + cols.map(function (c) {
+                    const v = r[keyOf(c)];
+                    const num = isNum(c) && v !== null && v !== undefined && v !== "" && !isNaN(v);
+                    return '<td class="' + (num ? "vcpNum" : "") + '">' + esc(num ? fmt(v) : v) + "</td>";
+                }).join("") + "</tr>";
+            }).join("");
+
+            return '<div class="vcpTableBlock">'
+                + '<div class="vcpTableWrap"><table class="vcpTable"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>'
+                + '<div class="vcpTableMeta">' + rows.length + (rows.length === 1 ? " row" : " rows") + '</div>'
+                + '</div>';
         },
 
         _addStyles: function () {
